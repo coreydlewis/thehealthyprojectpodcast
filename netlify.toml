@@ -5,6 +5,14 @@
 [build.environment]
   NODE_VERSION = "20"
 
+# The Ehlers-Danlos episode publishes under an editorial slug rather than the
+# one derived from its feed title. Keep the feed-derived URL resolving.
+[[redirects]]
+  from = "/episodes/ehlers-danlos-syndrome-pain-disparities-and-the-power-of-physical-therapy-with-d"
+  to = "/episodes/ehlers-danlos-syndrome-pain-therapy"
+  status = 301
+  force = true
+
 # Cache headers for static assets
 [[headers]]
   for = "/assets/*"

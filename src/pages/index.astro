@@ -43,12 +43,31 @@ const podcastSchema = {
           build healthier communities. This is where public health meets storytelling, culture,
           prevention, and lived experience.
         </p>
-        <div class="hero-cta">
-          {latest ? (
-            <a href={latest.url} class="btn btn-accent">Listen to Latest Episode</a>
-          ) : (
-            <a href="/episodes" class="btn btn-accent">Browse Episodes</a>
-          )}
+
+        {latest ? (
+          <div class="hero-feature">
+            <span class="hero-feature-label">Latest Episode</span>
+            <h2 class="hero-feature-title">
+              <a href={latest.url}>{latest.title}</a>
+            </h2>
+            <div class="hero-feature-meta">
+              {latest.number && <span>Episode {latest.number}</span>}
+              <span>{latest.pubDateDisplay}</span>
+              {latest.durationDisplay && <span>{latest.durationDisplay}</span>}
+            </div>
+            <p class="hero-feature-desc">{latest.excerpt}</p>
+            <div class="hero-cta">
+              <a href={latest.url} class="btn btn-accent">Listen Now</a>
+              {latest.youtubeUrl && (
+                <a href={latest.youtubeUrl} target="_blank" rel="noopener" class="btn btn-ghost-light">
+                  Watch on YouTube
+                </a>
+              )}
+            </div>
+          </div>
+        ) : null}
+
+        <div class="hero-cta hero-cta-secondary">
           <a href="/episodes" class="btn btn-ghost-light">Browse Episodes</a>
           <a href={LINKS.applePodcasts} target="_blank" rel="noopener" class="btn btn-ghost-light">Leave a Review</a>
           <a href="/partner" class="btn btn-ghost-light">Partner With Us</a>
@@ -58,11 +77,18 @@ const podcastSchema = {
         </div>
       </div>
 
-      <div class="hero-visual" aria-hidden="true">
-        {latest?.imageUrl && (
-          <img src={latest.imageUrl} alt="" width="500" height="500" />
-        )}
-        <div class="hero-visual-stamp">
+      <div class="hero-visual">
+        {latest?.imageUrl ? (
+          <a href={latest.url} class="hero-visual-link">
+            <img
+              src={latest.imageUrl}
+              alt={`Artwork for the latest episode: ${latest.title}`}
+              width="500"
+              height="500"
+            />
+          </a>
+        ) : null}
+        <div class="hero-visual-stamp" aria-hidden="true">
           <span>Documentary-style</span>
           <span>Public health</span>
           <span>Community voice</span>
@@ -77,10 +103,19 @@ const podcastSchema = {
       <div class="container">
         <div class="section-head">
           <span class="eyebrow">Latest Episode</span>
-          <h2>Listen to the latest episode</h2>
-          <p>Press play and hear the newest conversation from The Healthy Project Podcast.</p>
+          <h2>{latest.title}</h2>
+          <p>{latest.excerpt}</p>
         </div>
         <EpisodePlayer episode={latest} />
+        {latest.keyPoints && latest.keyPoints.length > 0 && (
+          <div class="latest-keypoints">
+            <h3>Key discussion points</h3>
+            <ul>
+              {latest.keyPoints.map((point) => <li>{point}</li>)}
+            </ul>
+            <a href={latest.url} class="btn btn-ghost">Read the Full Show Notes</a>
+          </div>
+        )}
       </div>
     </section>
   )}
@@ -261,6 +296,58 @@ const podcastSchema = {
     gap: .75rem;
     margin-bottom: 2.5rem;
   }
+  .hero-cta-secondary { margin-bottom: 2.5rem; }
+
+  /* Featured latest episode inside the hero */
+  .hero-feature {
+    background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-left: 3px solid var(--gold);
+    border-radius: var(--radius-lg);
+    padding: 1.75rem;
+    margin-bottom: 2rem;
+  }
+  @media (max-width: 600px) { .hero-feature { padding: 1.25rem; } }
+
+  .hero-feature-label {
+    display: inline-block;
+    font-size: .74rem;
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+    font-weight: 600;
+    color: var(--gold);
+    margin-bottom: .75rem;
+  }
+  .hero-feature-title {
+    font-family: var(--font-display);
+    font-size: clamp(1.35rem, 2.4vw, 1.9rem);
+    line-height: 1.2;
+    margin: 0 0 .75rem;
+  }
+  .hero-feature-title a {
+    color: var(--bg);
+    text-decoration: none;
+  }
+  .hero-feature-title a:hover { color: var(--gold); }
+
+  .hero-feature-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    font-size: .76rem;
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+    font-weight: 600;
+    color: rgba(255,255,255,0.62);
+    margin-bottom: 1rem;
+  }
+  .hero-feature-desc {
+    color: rgba(255,255,255,0.8);
+    font-size: .98rem;
+    max-width: 60ch;
+    margin-bottom: 1.5rem;
+  }
+  .hero-feature .hero-cta { margin-bottom: 0; }
 
   .hero-visual {
     position: relative;
@@ -271,6 +358,7 @@ const podcastSchema = {
     border: 1px solid rgba(255,255,255,0.12);
   }
   .hero-visual img { width: 100%; height: 100%; object-fit: cover; }
+  .hero-visual-link { display: block; width: 100%; height: 100%; }
   .hero-visual-stamp {
     position: absolute;
     left: 1rem;
@@ -298,6 +386,46 @@ const podcastSchema = {
   }
   .section-head.center { margin-left: auto; margin-right: auto; text-align: center; }
   .section-head p { color: var(--ink-soft); font-size: 1.05rem; }
+
+  /* Key discussion points under the latest episode */
+  .latest-keypoints {
+    margin-top: 2.5rem;
+    background: var(--white);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 2rem 2.25rem;
+  }
+  @media (max-width: 600px) { .latest-keypoints { padding: 1.5rem 1.25rem; } }
+  .latest-keypoints h3 {
+    font-family: var(--font-display);
+    font-size: 1.35rem;
+    margin: 0 0 1rem;
+  }
+  .latest-keypoints ul {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 1.5rem;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 2rem;
+  }
+  @media (max-width: 720px) { .latest-keypoints ul { grid-template-columns: 1fr; } }
+  .latest-keypoints li {
+    position: relative;
+    padding: .65rem 0 .65rem 1.6rem;
+    border-bottom: 1px solid var(--border);
+    color: var(--ink-soft);
+  }
+  .latest-keypoints li::before {
+    content: '';
+    position: absolute;
+    left: .2rem;
+    top: 1.1rem;
+    width: .45rem;
+    height: .45rem;
+    border-radius: 50%;
+    background: var(--gold-deep);
+  }
 
   /* About */
   .about-grid {
