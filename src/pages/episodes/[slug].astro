@@ -4,7 +4,7 @@ import PlatformLinks from '../../components/PlatformLinks.astro';
 import ShareRow from '../../components/ShareRow.astro';
 import ReviewCTA from '../../components/ReviewCTA.astro';
 import EpisodeCard from '../../components/EpisodeCard.astro';
-import { getAllEpisodes } from '../../lib/episodes';
+import { getAllEpisodes, getRelatedEpisodes } from '../../lib/episodes';
 import { SITE, LINKS } from '../../lib/links';
 
 export async function getStaticPaths() {
@@ -20,16 +20,15 @@ const all = await getAllEpisodes();
 const prev = index > 0 ? all[index - 1] : null;
 const next = index < total - 1 ? all[index + 1] : null;
 
-// Related episodes: share at least one category, exclude self
-const related = all
-  .filter((e) => e.slug !== episode.slug && e.categories.some((c) => episode.categories.includes(c)))
-  .slice(0, 3);
+// Related episodes: shared topics, weighted by the episode's own themes
+const related = await getRelatedEpisodes(episode, 3);
 
 // Plaintext meta description
 const metaDesc =
-  episode.excerpt.length > 30
+  episode.metaDescription ||
+  (episode.excerpt.length > 30
     ? episode.excerpt.substring(0, 200)
-    : `${episode.title} — The Healthy Project Podcast with Corey Dion Lewis.`;
+    : `${episode.title} — The Healthy Project Podcast with Corey Dion Lewis.`);
 
 // SEO: PodcastEpisode JSON-LD
 const episodeSchema: any = {
@@ -56,6 +55,17 @@ if (episode.durationSeconds) {
   episodeSchema.duration = `PT${mins}M`;
 }
 if (episode.imageUrl) episodeSchema.image = episode.imageUrl;
+if (episode.youtubeId) {
+  episodeSchema.video = {
+    '@type': 'VideoObject',
+    name: episode.title,
+    description: metaDesc,
+    embedUrl: `https://www.youtube.com/embed/${episode.youtubeId}`,
+    contentUrl: episode.youtubeUrl,
+    thumbnailUrl: `https://i.ytimg.com/vi/${episode.youtubeId}/maxresdefault.jpg`,
+    uploadDate: episode.pubDate.toISOString()
+  };
+}
 ---
 <BaseLayout
   title={episode.title}
@@ -83,6 +93,15 @@ if (episode.imageUrl) episodeSchema.image = episode.imageUrl;
               {episode.categories.map((c) => <span class="tag tag-on">{c}</span>)}
             </div>
           )}
+          <p class="ep-hero-desc">{episode.excerpt}</p>
+          <div class="ep-hero-cta">
+            <a href="#listen" class="btn btn-accent">Listen Now</a>
+            {episode.youtubeUrl && (
+              <a href={episode.youtubeUrl} target="_blank" rel="noopener" class="btn btn-ghost-light">
+                Watch on YouTube
+              </a>
+            )}
+          </div>
         </div>
         {episode.imageUrl && (
           <div class="ep-hero-art">
@@ -93,7 +112,7 @@ if (episode.imageUrl) episodeSchema.image = episode.imageUrl;
     </header>
 
     <!-- Player -->
-    <section class="ep-player-section">
+    <section class="ep-player-section" id="listen">
       <div class="container">
         <p class="player-label">Listen to the full conversation below.</p>
         {episode.audioUrl ? (
@@ -110,8 +129,44 @@ if (episode.imageUrl) episodeSchema.image = episode.imageUrl;
       </div>
     </section>
 
+    <!-- Video -->
+    {episode.youtubeId && (
+      <section class="ep-video-section section-alt" id="watch">
+        <div class="container-narrow">
+          <h2>Watch the conversation</h2>
+          <hr class="divider-rule" />
+          <div class="video-frame">
+            <iframe
+              src={`https://www.youtube.com/embed/${episode.youtubeId}`}
+              title={`${episode.title} — video`}
+              loading="lazy"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              referrerpolicy="strict-origin-when-cross-origin"
+              allowfullscreen
+            ></iframe>
+          </div>
+          <p class="video-cta">
+            <a href={episode.youtubeUrl} target="_blank" rel="noopener" class="btn btn-ghost">Watch on YouTube</a>
+          </p>
+        </div>
+      </section>
+    )}
+
+    <!-- Key discussion points -->
+    {episode.keyPoints && episode.keyPoints.length > 0 && (
+      <section class="ep-keypoints">
+        <div class="container-narrow">
+          <h2>Key discussion points</h2>
+          <hr class="divider-rule" />
+          <ul class="keypoint-list">
+            {episode.keyPoints.map((point) => <li>{point}</li>)}
+          </ul>
+        </div>
+      </section>
+    )}
+
     <!-- Show notes -->
-    <section class="ep-notes">
+    <section class="ep-notes" id="show-notes">
       <div class="container-narrow">
         <h2>About this episode</h2>
         <hr class="divider-rule" />
@@ -216,6 +271,19 @@ if (episode.imageUrl) episodeSchema.image = episode.imageUrl;
 
   .ep-categories { display: flex; flex-wrap: wrap; gap: .35rem; }
 
+  .ep-hero-desc {
+    color: rgba(255,255,255,0.82);
+    max-width: 60ch;
+    margin: 1.5rem 0 0;
+  }
+
+  .ep-hero-cta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem;
+    margin-top: 1.75rem;
+  }
+
   .ep-hero-art {
     border-radius: var(--radius-lg);
     overflow: hidden;
@@ -241,6 +309,52 @@ if (episode.imageUrl) episodeSchema.image = episode.imageUrl;
 
   .ep-notes { padding: 4.5rem 0 4rem; }
   .ep-notes h2 { font-size: clamp(1.6rem, 2.6vw, 2.1rem); }
+
+  .ep-video-section { padding: 4rem 0; }
+  .ep-video-section h2 { font-size: clamp(1.6rem, 2.6vw, 2.1rem); }
+  .video-frame {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    width: 100%;
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    background: var(--bg-deep);
+    border: 1px solid var(--border);
+  }
+  .video-frame iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+  .video-cta { margin: 1.5rem 0 0; }
+
+  .ep-keypoints { padding: 4rem 0 0; }
+  .ep-keypoints h2 { font-size: clamp(1.6rem, 2.6vw, 2.1rem); }
+  .keypoint-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: .1rem;
+  }
+  .keypoint-list li {
+    position: relative;
+    padding: .9rem 0 .9rem 2rem;
+    border-bottom: 1px solid var(--border);
+    font-size: 1.05rem;
+  }
+  .keypoint-list li::before {
+    content: '';
+    position: absolute;
+    left: .35rem;
+    top: 1.35rem;
+    width: .5rem;
+    height: .5rem;
+    border-radius: 50%;
+    background: var(--gold-deep);
+  }
 
   .ep-share { padding: 4rem 0; }
   .ep-share h2 { margin-bottom: .6rem; }

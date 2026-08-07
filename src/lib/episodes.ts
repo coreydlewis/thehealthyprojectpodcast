@@ -39,6 +39,18 @@ export interface Episode {
   categories: string[];
   /** Episode page URL */
   url: string;
+  /** Original title as published in the RSS feed (before any editorial override) */
+  feedTitle: string;
+  /** YouTube video ID for the full video version of this episode, when one exists */
+  youtubeId?: string;
+  /** Watch link for the full video version of this episode */
+  youtubeUrl?: string;
+  /** Editorial "key discussion points" list shown on the episode page and homepage */
+  keyPoints?: string[];
+  /** Editorial meta description; falls back to the excerpt */
+  metaDescription?: string;
+  /** Extra keywords used to surface topically related episodes */
+  relatedKeywords?: string[];
 }
 
 export interface ShowMeta {
@@ -99,6 +111,66 @@ const TOPIC_MAP: Array<{ topic: string; matches: string[] }> = [
 ];
 
 export const ALL_TOPICS = TOPIC_MAP.map((t) => t.topic);
+
+// ---------------------------------------------------------------
+// Editorial overrides.
+//
+// The feed remains the source of truth for audio, dates, artwork and
+// show notes. This map lets us publish an editorial headline, summary,
+// URL slug, video companion and discussion points for a specific
+// episode without touching the rest of the archive.
+//
+// Keyed by the episode's RSS <guid>, which is stable across edits.
+// ---------------------------------------------------------------
+export interface EpisodeOverride {
+  slug?: string;
+  title?: string;
+  excerpt?: string;
+  metaDescription?: string;
+  youtubeId?: string;
+  keyPoints?: string[];
+  relatedKeywords?: string[];
+  /** Topics to add on top of the ones inferred from the feed */
+  extraCategories?: string[];
+}
+
+const EPISODE_OVERRIDES: Record<string, EpisodeOverride> = {
+  // Ep. 198 — Dr. Emma McCauley on Ehlers-Danlos syndrome
+  '2c27b9e4-ecc1-4666-942a-59a1530fbe16': {
+    slug: 'ehlers-danlos-syndrome-pain-therapy',
+    title: 'Living With Ehlers-Danlos Syndrome: Pain, Therapy, and Being Believed',
+    excerpt:
+      'Living with Ehlers-Danlos syndrome can mean years of pain, unanswered questions, and fighting to be believed. Emma shares her experience navigating chronic illness, medical dismissal, mental health challenges, and therapy. This conversation examines what changes when healthcare professionals listen to patients, validate their experiences, and treat the person behind the symptoms.',
+    metaDescription:
+      'Emma shares her experience living with Ehlers-Danlos syndrome, chronic pain, medical dismissal, mental health challenges, and the role therapy can play in healing.',
+    youtubeId: 'sABhhLHi2gk',
+    keyPoints: [
+      'What Ehlers-Danlos syndrome can look and feel like',
+      'The impact of chronic pain on daily life',
+      'Why diagnosis can take years',
+      'The harm caused by medical dismissal',
+      'The connection between physical and mental health',
+      'How therapy can support people living with chronic illness',
+      'What compassionate, patient-centered care should look like'
+    ],
+    relatedKeywords: [
+      'chronic illness',
+      'chronic pain',
+      'chronic condition',
+      'chronic disease',
+      'disabilit',
+      'patient advocacy',
+      'patient-centered',
+      'patient centered',
+      'medical dismissal',
+      'mental health',
+      'therapy',
+      'caregiver',
+      'hypermobility'
+    ],
+    extraCategories: ['Chronic Disease', 'Mental Health']
+  }
+};
 
 // ---------------------------------------------------------------
 // Internal helpers
@@ -191,6 +263,13 @@ function pickImage(item: any, fallback: string): string {
   return fallback;
 }
 
+function readGuid(item: any): string {
+  const raw = item?.guid;
+  if (!raw) return '';
+  if (typeof raw === 'string') return raw.trim();
+  return String(raw['#text'] || raw.__cdata || '').trim();
+}
+
 // ---------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------
@@ -257,7 +336,9 @@ export async function loadFeed(): Promise<FeedData> {
   const itemsArr: any[] = Array.isArray(rawItems) ? rawItems : rawItems ? [rawItems] : [];
 
   const episodes: Episode[] = itemsArr.map((item) => {
-    const title = (item.title?.__cdata || item.title || '').toString().replace(/&amp;/g, '&').trim();
+    const feedTitle = (item.title?.__cdata || item.title || '').toString().replace(/&amp;/g, '&').trim();
+    const override = EPISODE_OVERRIDES[readGuid(item)] || {};
+    const title = override.title || feedTitle;
     const number = item['itunes:episode'] ? parseInt(String(item['itunes:episode']), 10) : undefined;
 
     // Description / content
@@ -293,15 +374,22 @@ export async function loadFeed(): Promise<FeedData> {
       .map((t) => t.trim())
       .filter(Boolean);
 
-    const categories = inferCategories(tags, title, contentHtml);
+    const categories = [
+      ...new Set([
+        ...inferCategories(tags, `${feedTitle} ${title}`, contentHtml),
+        ...(override.extraCategories || [])
+      ])
+    ];
 
-    const slug = slugify(title) || (number ? `episode-${number}` : 'episode');
+    const slug =
+      override.slug || slugify(feedTitle) || (number ? `episode-${number}` : 'episode');
 
     return {
       slug,
       number: Number.isFinite(number as number) ? (number as number) : undefined,
       title,
-      excerpt: firstParagraph(contentHtml),
+      feedTitle,
+      excerpt: override.excerpt || firstParagraph(contentHtml),
       contentHtml,
       pubDate,
       pubDateDisplay: formatDate(pubDate),
@@ -310,10 +398,17 @@ export async function loadFeed(): Promise<FeedData> {
       durationDisplay: formatDuration(durationSeconds),
       imageUrl,
       shareUrl,
-      guest: parseGuestFromTitle(title),
+      guest: parseGuestFromTitle(feedTitle),
       tags,
       categories,
-      url: `/episodes/${slug}/`
+      url: `/episodes/${slug}/`,
+      youtubeId: override.youtubeId,
+      youtubeUrl: override.youtubeId
+        ? `https://www.youtube.com/watch?v=${override.youtubeId}`
+        : undefined,
+      keyPoints: override.keyPoints,
+      metaDescription: override.metaDescription,
+      relatedKeywords: override.relatedKeywords
     };
   });
 
@@ -332,4 +427,40 @@ export async function getLatestEpisode(): Promise<Episode | null> {
 export async function getAllEpisodes(): Promise<Episode[]> {
   const data = await loadFeed();
   return data.episodes;
+}
+
+/**
+ * Episodes topically related to the given one.
+ *
+ * Shared topics are the baseline signal. When an episode declares
+ * `relatedKeywords`, matches against a candidate's title, tags and show
+ * notes are weighted more heavily, so a themed episode surfaces siblings
+ * on the same theme rather than whatever is simply nearest in the feed.
+ */
+export async function getRelatedEpisodes(episode: Episode, limit = 3): Promise<Episode[]> {
+  const all = await getAllEpisodes();
+  const keywords = (episode.relatedKeywords || []).map((k) => k.toLowerCase());
+
+  const scored = all
+    .filter((e) => e.slug !== episode.slug)
+    .map((e) => {
+      const overlap = e.categories.filter((c) => episode.categories.includes(c)).length;
+      let score = overlap;
+      if (keywords.length) {
+        const haystack = `${e.title} ${e.feedTitle} ${e.tags.join(' ')} ${stripHtml(
+          e.contentHtml
+        )}`.toLowerCase();
+        // Broad topics like "Health Equity" apply to most of the archive, so cap
+        // their contribution and let the episode's own themes lead the ranking.
+        score = Math.min(overlap, 2) + 3 * keywords.filter((k) => haystack.includes(k)).length;
+      }
+      return { episode: e, score };
+    })
+    .filter((s) => s.score > 0);
+
+  scored.sort(
+    (a, b) => b.score - a.score || b.episode.pubDate.getTime() - a.episode.pubDate.getTime()
+  );
+
+  return scored.slice(0, limit).map((s) => s.episode);
 }
